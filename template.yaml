@@ -1,0 +1,337 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  FogLine - fog-aware last-mile delivery. Phone-camera visibility estimation,
+  crowdsourced fog map, fog-aware route sequencing, Polly voice alerts and a
+  Bedrock-written station briefing. Fully serverless; scales to zero.
+
+Parameters:
+  DemoMode:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "true"
+    Description: Enables /demo endpoints and the illustrative fog profile when no forecast exists.
+  StationPoints:
+    Type: String
+    Default: "28.4560,77.5260"
+    Description: Delivery stations to keep forecasts for, "lat,lon;lat,lon".
+  BedrockModelId:
+    Type: String
+    Default: apac.amazon.nova-lite-v1:0
+    Description: Model or inference profile for the briefing (enable access in the Bedrock console first).
+  AlarmEmail:
+    Type: String
+    Default: ""
+    Description: Optional email for CloudWatch alarms.
+
+Conditions:
+  HasAlarmEmail: !Not [!Equals [!Ref AlarmEmail, ""]]
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Architectures: [arm64]          # Graviton: ~20% cheaper per GB-second than x86
+    CodeUri: backend/src
+    MemorySize: 512
+    Timeout: 10
+    Tracing: Active
+    LoggingConfig:
+      LogFormat: Text
+    Environment:
+      Variables:
+        TABLE_NAME: !Ref FogTable
+        DEMO_MODE: !Ref DemoMode
+        STATION_POINTS: !Ref StationPoints
+        BEDROCK_MODEL_ID: !Ref BedrockModelId
+
+Resources:
+  # ---------------------------------------------------------------- data
+  FogTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+      SSESpecification:
+        SSEEnabled: true
+
+  # ---------------------------------------------------------------- API
+  Api:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins: ["*"]
+        AllowMethods: [GET, POST, OPTIONS]
+        AllowHeaders: [content-type]
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 50
+        ThrottlingRateLimit: 20
+
+  EstimatorFunction:
+    Type: AWS::Serverless::Function
+    Metadata: { BuildMethod: makefile }
+    Properties:
+      Handler: fogline.handlers.estimator
+      MemorySize: 1024
+      Policies:
+        - DynamoDBWritePolicy: { TableName: !Ref FogTable }
+      Events:
+        Post: { Type: HttpApi, Properties: { ApiId: !Ref Api, Path: /readings, Method: POST } }
+
+  FogMapFunction:
+    Type: AWS::Serverless::Function
+    Metadata: { BuildMethod: makefile }
+    Properties:
+      Handler: fogline.handlers.fogmap
+      Policies:
+        - DynamoDBReadPolicy: { TableName: !Ref FogTable }
+      Events:
+        Get: { Type: HttpApi, Properties: { ApiId: !Ref Api, Path: /fogmap, Method: GET } }
+        Health: { Type: HttpApi, Properties: { ApiId: !Ref Api, Path: /health, Method: GET } }
+
+  PlannerFunction:
+    Type: AWS::Serverless::Function
+    Metadata: { BuildMethod: makefile }
+    Properties:
+      Handler: fogline.handlers.planner
+      MemorySize: 1024
+      Timeout: 29
+      Policies:
+        - DynamoDBReadPolicy: { TableName: !Ref FogTable }
+      Events:
+        Post: { Type: HttpApi, Properties: { ApiId: !Ref Api, Path: /plan, Method: POST } }
+        Departures: { Type: HttpApi, Properties: { ApiId: !Ref Api, Path: /plan/departures, Method: POST } }
+
+  SpeechFunction:
+    Type: AWS::Serverless::Function
+    Metadata: { BuildMethod: makefile }
+    Properties:
+      Handler: fogline.handlers.speech
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: polly:SynthesizeSpeech
+              Resource: "*"
+      Events:
+        Post: { Type: HttpApi, Properties: { ApiId: !Ref Api, Path: /speech, Method: POST } }
+
+  BriefingFunction:
+    Type: AWS::Serverless::Function
+    Metadata: { BuildMethod: makefile }
+    Properties:
+      Handler: fogline.handlers.briefing
+      MemorySize: 1024
+      Timeout: 29
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref FogTable }
+        - Statement:
+            - Effect: Allow
+              Action: [bedrock:InvokeModel]
+              Resource:
+                - arn:aws:bedrock:*::foundation-model/amazon.nova-*
+                - !Sub arn:aws:bedrock:*:${AWS::AccountId}:inference-profile/*
+      Events:
+        Get: { Type: HttpApi, Properties: { ApiId: !Ref Api, Path: /briefing, Method: GET } }
+        Seed: { Type: HttpApi, Properties: { ApiId: !Ref Api, Path: /demo/seed, Method: POST } }
+        Frame: { Type: HttpApi, Properties: { ApiId: !Ref Api, Path: /demo/frame, Method: GET } }
+
+  # ---------------------------------------------------------------- scheduled jobs
+  JobsDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 1209600
+
+  ForecastJobFunction:
+    Type: AWS::Serverless::Function
+    Metadata: { BuildMethod: makefile }
+    Properties:
+      Handler: fogline.handlers.forecast_job
+      Timeout: 60
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref FogTable }
+      Events:
+        Every30Min:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: rate(30 minutes)
+            RetryPolicy: { MaximumRetryAttempts: 2 }
+            DeadLetterConfig: { Arn: !GetAtt JobsDLQ.Arn }
+
+  BriefingJobFunction:
+    Type: AWS::Serverless::Function
+    Metadata: { BuildMethod: makefile }
+    Properties:
+      Handler: fogline.handlers.briefing_job
+      MemorySize: 1024
+      Timeout: 60
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref FogTable }
+        - Statement:
+            - Effect: Allow
+              Action: [bedrock:InvokeModel]
+              Resource:
+                - arn:aws:bedrock:*::foundation-model/amazon.nova-*
+                - !Sub arn:aws:bedrock:*:${AWS::AccountId}:inference-profile/*
+      Events:
+        Daily0530IST:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: cron(30 5 * * ? *)
+            ScheduleExpressionTimezone: Asia/Kolkata
+            RetryPolicy: { MaximumRetryAttempts: 2 }
+            DeadLetterConfig: { Arn: !GetAtt JobsDLQ.Arn }
+
+  # ---------------------------------------------------------------- frontend hosting
+  SiteBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+
+  SiteOAC:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub "${AWS::StackName}-oac"
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  SiteDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        DefaultRootObject: index.html
+        HttpVersion: http2and3
+        PriceClass: PriceClass_200      # includes India edge locations
+        Origins:
+          - Id: site
+            DomainName: !GetAtt SiteBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt SiteOAC.Id
+            S3OriginConfig: { OriginAccessIdentity: "" }
+        DefaultCacheBehavior:
+          TargetOriginId: site
+          ViewerProtocolPolicy: redirect-to-https
+          Compress: true
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6   # Managed-CachingOptimized
+
+  SiteBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref SiteBucket
+      PolicyDocument:
+        Statement:
+          - Effect: Allow
+            Principal: { Service: cloudfront.amazonaws.com }
+            Action: s3:GetObject
+            Resource: !Sub "${SiteBucket.Arn}/*"
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub "arn:aws:cloudfront::${AWS::AccountId}:distribution/${SiteDistribution}"
+
+  # Amazon Location Service base map: key limited to map tiles, only from our CloudFront domain
+  MapKey:
+    Type: AWS::Location::APIKey
+    Properties:
+      KeyName: !Sub "${AWS::StackName}-map"
+      Description: FogLine base map (read-only map tiles)
+      NoExpiry: true
+      Restrictions:
+        AllowActions: ["geo-maps:GetTile", "geo-maps:GetStaticMap"]
+        AllowResources: [!Sub "arn:aws:geo-maps:${AWS::Region}::provider/default"]
+        AllowReferers: [!Sub "https://${SiteDistribution.DomainName}/*"]
+
+  # ---------------------------------------------------------------- operations
+  AlarmTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      Subscription: !If
+        - HasAlarmEmail
+        - [{ Protocol: email, Endpoint: !Ref AlarmEmail }]
+        - !Ref AWS::NoValue
+
+  EstimatorErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Visibility estimator is throwing errors (see RUNBOOK.md#estimator-errors)
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{ Name: FunctionName, Value: !Ref EstimatorFunction }]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+
+  EstimatorLatencyAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: p95 estimator latency above 1.5 s (see RUNBOOK.md#slow-estimates)
+      Namespace: AWS/Lambda
+      MetricName: Duration
+      Dimensions: [{ Name: FunctionName, Value: !Ref EstimatorFunction }]
+      ExtendedStatistic: p95
+      Period: 300
+      EvaluationPeriods: 3
+      Threshold: 1500
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+
+  Api5xxAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: API returning 5xx (see RUNBOOK.md#api-5xx)
+      Namespace: AWS/ApiGateway
+      MetricName: 5xx
+      Dimensions: [{ Name: ApiId, Value: !Ref Api }]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 10
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+
+  JobsDLQAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: A scheduled job (forecast or briefing) failed after retries (see RUNBOOK.md#scheduled-job-failed)
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions: [{ Name: QueueName, Value: !GetAtt JobsDLQ.QueueName }]
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopic]
+
+Outputs:
+  ApiUrl:
+    Value: !Sub "https://${Api}.execute-api.${AWS::Region}.amazonaws.com"
+  SiteUrl:
+    Value: !Sub "https://${SiteDistribution.DomainName}"
+  SiteBucketName:
+    Value: !Ref SiteBucket
+  DistributionId:
+    Value: !Ref SiteDistribution
+  MapKeyName:
+    Value: !Sub "${AWS::StackName}-map"
