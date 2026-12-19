@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 
 from .fogmap import IST
 from .visibility import advisory_speed_kmh
@@ -16,9 +17,9 @@ MODEL_ID = os.environ.get("BEDROCK_MODEL_ID", "apac.amazon.nova-lite-v1:0")
 
 SYSTEM = (
     "You write a 5-bullet morning safety briefing for an Amazon last-mile delivery station manager in North India "
-    "during fog season. Use only the numbers given. Plain English, short bullets, no markdown headers. "
-    "Bullet 1: conditions now. Bullet 2: when fog is expected to lift. Bullet 3: routing advice. "
-    "Bullet 4: rider safety reminder with the advisory speed. Bullet 5: customer communication."
+    "during fog season. Use only the numbers given. Plain English, one short sentence per bullet, no headers. "
+    "Start every bullet with '• ' and never label them (no 'Bullet 1:'). In order, cover: conditions now; "
+    "when fog is expected to lift; routing advice; a rider safety reminder with the advisory speed; customer communication."
 )
 
 
@@ -83,6 +84,9 @@ def generate(f: dict, client=None) -> dict:
             inferenceConfig={"maxTokens": 400, "temperature": 0.2},
         )
         text = resp["output"]["message"]["content"][0]["text"].strip()
+        # models sometimes echo the outline ("Bullet 1:", "- **Conditions:**"); normalise to plain bullets
+        text = re.sub(r"(?im)^\s*(?:[-*•]\s*)?(?:\*\*)?bullet\s*\d+\s*:?(?:\*\*)?\s*", "• ", text)
+        text = re.sub(r"(?m)^\s*[-*]\s+", "• ", text)
         return {"text": text, "source": f"bedrock:{MODEL_ID}", "facts": f}
     except Exception as exc:  # noqa: BLE001
         return {"text": template(f), "source": "template", "facts": f, "fallbackReason": type(exc).__name__}
