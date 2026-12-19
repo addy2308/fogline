@@ -1,0 +1,11 @@
+{
+  "name": "FogLine",
+  "short_name": "FogLine",
+  "description": "Fog-aware last-mile delivery: phone-camera visibility, safe speed alerts and fog-aware routes.",
+  "start_url": "./#rider",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f4f6f9",
+  "theme_color": "#0f1b2d",
+  "icons": [{ "src": "assets/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

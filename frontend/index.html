@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#232f3e" />
+  <title>FogLine · fog-aware last mile</title>
+  <meta name="claude:search" content="FogLine is a fog-aware delivery app with an overview, a rider screen and a station dashboard. The rider screen estimates visibility in metres from a road photo and shows a safe speed; the dashboard plays a fog morning on a map, racing a fog-aware route against a fog-blind one. Dark glass interface with orange accents, like a logistics control room." />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="vendor/maplibre-gl.css" />
+  <link rel="stylesheet" href="styles.css" />
+  <script>try{const t=document.documentElement.dataset.theme||localStorage.getItem("fogline:theme")||(matchMedia("(prefers-color-scheme: light)").matches?"light":"dark");document.documentElement.dataset.theme=t.replace(/"/g,"")}catch{document.documentElement.dataset.theme="dark"}</script>
+  <script src="config.js"></script>
+</head>
+<body>
+  <div class="fogfx" aria-hidden="true"><i></i><i></i><i></i></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <img src="assets/icon.svg" alt="" width="30" height="30" />
+      <span>FogLine</span>
+      <small id="modeTag">fog-aware last mile</small>
+    </div>
+    <div class="top-right">
+      <nav class="tabs" role="tablist" aria-label="Views">
+        <button role="tab" class="tab" data-view="overview" aria-selected="true">Overview</button>
+        <button role="tab" class="tab" data-view="rider" aria-selected="false">Rider</button>
+        <button role="tab" class="tab" data-view="station" aria-selected="false">Station</button>
+        <button role="tab" class="tab" data-view="customer" aria-selected="false">Customer</button>
+        <button role="tab" class="tab" data-view="field" aria-selected="false">Field test</button>
+      </nav>
+      <button class="theme-btn" id="themeBtn" type="button" aria-label="Switch to light theme" title="Switch theme">☀</button>
+    </div>
+  </header>
+
+  <!-- ================= OVERVIEW ================= -->
+  <main id="view-overview" class="view overview" data-active="true">
+    <section class="hero">
+      <div>
+        <h1>See the fog <em>before</em> your riders drive into it.</h1>
+        <p class="lead">Every winter morning, dense fog covers North India just as delivery riders leave the station. FogLine turns the phone on the dashboard into a visibility sensor, tells the rider a safe speed in Hindi or English, and plans routes that wait for the fog to lift.</p>
+        <div class="row">
+          <button class="btn primary" data-go="station">▶ Play a fog morning</button>
+          <button class="btn" data-go="rider">Measure a foggy road</button>
+        </div>
+      </div>
+      <figure class="hero-art" style="margin:0">
+        <img src="assets/hero.jpg" alt="A two-lane rural road disappearing into dense fog" width="640" height="480" />
+        <div class="hud">
+          <span class="tag glass">Rendered fog · true visibility 60 m</span>
+          <div class="big glass"><b class="mono">61 m</b><span>measured from this one frame · dense fog</span></div>
+          <div class="sign">30</div>
+        </div>
+      </figure>
+    </section>
+
+    <section class="stats">
+      <div class="stat glass hl"><b>−50%</b><span>dense-fog driving on the demo route (25.7 → 12.9 km), same route time</span></div>
+      <div class="stat glass"><b>±7%</b><span>median error, 25–800 m, on fog with known ground truth</span></div>
+      <div class="stat glass"><b>7 ms</b><span>per frame on AWS Lambda; ~20 ms in a browser, so it also works offline on the phone</span></div>
+      <div class="stat glass"><b>$5.40</b><span>AWS cost per station per month (40 riders)</span></div>
+    </section>
+
+    <h2 class="section-title">How it works</h2>
+    <section class="steps">
+      <div class="step glass"><div class="n">1</div><h3>Measure</h3><p>Fog dims the road a little more with every metre. FogLine measures that fade along the lane ahead and turns it into visibility using Koschmieder's law.</p></div>
+      <div class="step glass"><div class="n">2</div><h3>Warn</h3><p>The rider hears the fog level and the highest speed at which they can stop within half of what they can see.</p></div>
+      <div class="step glass"><div class="n">3</div><h3>Map</h3><p>Readings from every rider build a live street-level fog map, blended with the hourly visibility forecast.</p></div>
+      <div class="step glass"><div class="n">4</div><h3>Route</h3><p>Fog lifts by late morning and lingers over open fields, so town stops go first and highway villages later. Customers hear about ETA changes before they ask.</p></div>
+    </section>
+
+    <h2 class="section-title">Built on AWS, serverless end to end</h2>
+    <section class="arch glass">
+      <div><b>Rider PWA</b>Camera, GPS, phone tilt, offline queue. Can estimate on the phone.</div>
+      <div class="aws"><b>API Gateway + Lambda</b>Five functions on Graviton: estimator, fog map, planner, speech, briefing.</div>
+      <div class="aws"><b>DynamoDB</b>Geohash-partitioned single table; every reading expires in 24 h.</div>
+      <div class="aws"><b>Polly · Bedrock</b>Hindi/English voice alerts. Nova Lite writes the station's morning briefing.</div>
+      <div class="aws"><b>EventBridge · Location · CloudFront</b>Forecast refresh every 30 min, Amazon Location base map, global HTTPS.</div>
+    </section>
+
+    <h2 class="section-title">Built for riders, not to watch them</h2>
+    <section class="promise">
+      <div class="glass"><b>No photos kept</b><p>Frames are analysed and discarded. Only location, visibility and confidence are stored, for 24 hours.</p></div>
+      <div class="glass"><b>No rider scoring</b><p>A deliberate decision: the advisory speed is advice. Fog safety starts with when and where we send riders.</p></div>
+      <div class="glass"><b>Honest numbers</b><p>Every estimate carries a confidence. We publish where the method fails: pitch error, night, rain.</p></div>
+    </section>
+    <p class="foot">Winter Hacks 2026 · FogLine is an independent student project, not an Amazon product. Demo addresses, customers and fog profile are invented.</p>
+  </main>
+
+  <!-- ================= RIDER ================= -->
+  <main id="view-rider" class="view rider" data-active="false">
+    <section>
+      <div class="viewfinder" id="vf">
+        <video id="cam" playsinline muted autoplay></video>
+        <img id="frame" alt="Road frame being measured" hidden />
+        <div class="scan"></div>
+        <span class="vf-badge glass" id="vfBadge" hidden></span>
+        <div id="horizon" class="horizon" hidden><span>drag to the horizon</span></div>
+        <div class="vf-empty" id="vfEmpty">
+          <h2>Point the phone at the road</h2>
+          <p>Mount it upright on the dashboard. No fog today? Use a rendered fog frame or upload a photo.</p>
+          <div class="row" style="justify-content:center">
+            <button class="btn primary" id="btnCamera">Start camera</button>
+            <button class="btn" id="btnDemoFrame">Demo fog frame</button>
+            <label class="btn file-btn">Upload photo<input type="file" id="upload" accept="image/*" /></label>
+          </div>
+        </div>
+      </div>
+      <div class="row" style="margin-top:.8rem">
+        <span class="muted" style="font-size:.84rem">Demo fog:</span>
+        <button class="btn tiny" data-demo-vis="20">20 m</button>
+        <button class="btn tiny" data-demo-vis="80">80 m</button>
+        <button class="btn tiny" data-demo-vis="300">300 m</button>
+        <button class="btn tiny" id="btnDemoFrame2">New frame</button>
+        <label class="btn tiny file-btn">Upload photo<input type="file" id="upload2" accept="image/*" /></label>
+        <span class="hint" style="margin:0" id="frameNote"></span>
+      </div>
+    </section>
+
+    <section class="side">
+      <div class="pullover" id="pullover" role="alert" hidden>
+        <div class="po-icon" aria-hidden="true">⚠</div>
+        <div><b>Pull over</b><span id="pulloverText">Visibility is too low to ride safely.</span></div>
+        <div class="po-lift" id="pulloverLift" hidden><small>fog lifts ~</small><b id="pulloverLiftT">—</b></div>
+      </div>
+      <div class="readout glass" id="readout" data-band="unknown" aria-live="polite">
+        <div>
+          <div class="label">Visibility ahead</div>
+          <div class="value"><span id="visValue">—</span><span class="unit">m</span></div>
+          <span class="band" id="visBand" data-band="unknown">Waiting for a frame</span>
+        </div>
+        <div class="speed" id="speedBadge" data-band="unknown"><div class="speed-num" id="speedValue">—</div><div class="speed-unit">KM/H MAX</div></div>
+        <div class="meter" aria-hidden="true"><i id="meterDot"></i></div>
+        <div class="meter-l" aria-hidden="true"><span>25 m</span><span>200 m</span><span>1 km+</span></div>
+      </div>
+      <div class="alert glass" id="alertText">Alerts are spoken in Hindi or English when the fog level changes.</div>
+      <div class="controls glass">
+        <button class="btn primary big" id="btnCapture" disabled>Check visibility now</button>
+        <label class="switch"><input type="checkbox" id="autoMode" /> Auto (15 s)</label>
+        <label class="switch"><input type="checkbox" id="voiceOn" checked /> Voice</label>
+        <select id="voiceLang" aria-label="Voice language"><option value="hi-IN">हिंदी</option><option value="en-IN">English</option></select>
+      </div>
+      <div class="glass settings">
+        <div class="diag" id="diag"><span>Engine: <b id="engine">—</b></span><span>Confidence: <b id="confV">—</b></span><span>Fit R²: <b id="r2V">—</b></span><span>Road rows: <b id="rowsV">—</b></span></div>
+      </div>
+      <details class="settings glass">
+        <summary>Camera setup <span id="calibState" class="muted"></span></summary>
+        <div class="grid2">
+          <label class="field">Phone height (m)<input type="number" id="camHeight" step="0.05" min="0.5" max="3" value="1.4" /></label>
+          <label class="field">Field of view (°)<input type="number" id="camFov" step="1" min="30" max="120" value="65" /></label>
+          <label class="field">Pitch down (°)<input type="number" id="camPitch" step="0.1" min="-5" max="30" value="5" /></label>
+          <label class="field">Demo fog (true m)<input type="number" id="demoVis" step="10" min="10" max="2000" value="80" /></label>
+        </div>
+        <div class="row"><button class="btn" id="btnCalibrate">Calibrate horizon</button></div>
+        <p class="hint">On a clear day, drag the line onto the horizon. Pitch is the biggest error source: 1° off moves the estimate by tens of percent.</p>
+      </details>
+      <p class="privacy glass">🔒 Frames are analysed and discarded. FogLine stores only location, visibility and confidence, for 24 hours. No photos, no rider ID. <span id="queueState"></span></p>
+    </section>
+    <canvas id="grab" width="480" height="360" hidden></canvas>
+  </main>
+
+  <!-- ================= STATION ================= -->
+  <main id="view-station" class="view station" data-active="false">
+    <section class="map-wrap">
+      <div id="map" aria-label="Fog map with routes"></div>
+      <div class="float glass player">
+        <button class="btn primary" id="btnPlay">▶ Play the morning</button>
+        <div class="clock" aria-live="off"><span id="clock">08:00</span><small id="clockSub">tomorrow · IST</small></div>
+        <div class="racers">
+          <div class="racer"><span class="dot" style="background:var(--orange);box-shadow:0 0 10px var(--orange)"></span>FogLine <b id="fogKmLive">0.0</b> km in dense fog</div>
+          <div class="racer"><span class="dot" style="background:#8a97aa"></span>Fog-blind <b id="baseKmLive">0.0</b> km</div>
+        </div>
+        <label class="timebar">Scrub time<input type="range" id="scrub" min="0" max="1000" value="0" /></label>
+      </div>
+      <div class="float glass legend">
+        <b>Visibility</b>
+        <div class="lg"><i style="--c:var(--very_dense)"></i>&lt; 50 m very dense</div>
+        <div class="lg"><i style="--c:var(--dense)"></i>50–200 m dense</div>
+        <div class="lg"><i style="--c:var(--moderate)"></i>200–500 m moderate</div>
+        <div class="lg"><i style="--c:var(--shallow)"></i>500–1000 m light</div>
+        <div class="lg"><i style="--c:var(--clear)"></i>&gt; 1 km clear</div>
+        <div class="lg"><span class="ln fog"></span>FogLine route</div>
+        <div class="lg"><span class="ln base"></span>Fog-blind route</div>
+      </div>
+    </section>
+
+    <aside class="panel">
+      <h1>Demo station · Greater Noida</h1>
+      <p class="sub">20 stops · departs <span id="departsAt">08:00</span> · 12 in town, 8 in highway villages</p>
+      <div class="row"><button class="btn" id="btnPlan">Re-plan</button><button class="btn" id="btnSeed" title="Load demo rider readings and forecast">Load demo data</button></div>
+
+      <div class="kpis">
+        <div class="kpi glass hl"><div class="kpi-v" id="kpiFogKm">—</div><div class="kpi-l">km less in dense fog</div></div>
+        <div class="kpi glass"><div class="kpi-v" id="kpiExtra">—</div><div class="kpi-l">change in route time</div></div>
+        <div class="kpi glass"><div class="kpi-v" id="kpiNotify">—</div><div class="kpi-l">customers told before they ask</div></div>
+      </div>
+
+      <div class="card glass">
+        <div class="card-head"><h2>Best time to leave</h2><span class="muted" style="font-size:.78rem">tap a time to plan it</span></div>
+        <p class="hint" id="depHint" style="margin:.4rem 0 .2rem">Trying every 15 minutes from 07:30 to 10:00…</p>
+        <div class="deps" id="deps"></div>
+      </div>
+
+      <div class="compare glass">
+        <div class="card-head"><h2>Dense-fog driving (&lt; 200 m)</h2></div>
+        <div class="bar-row"><span>Fog-blind</span><div class="bar"><i id="barBase" style="background:#8a97aa"></i></div><span class="mono" id="barBaseV">—</span></div>
+        <div class="bar-row"><span>FogLine</span><div class="bar"><i id="barFog" style="background:linear-gradient(90deg,var(--orange-2),var(--orange))"></i></div><span class="mono" id="barFogV">—</span></div>
+      </div>
+
+      <div class="card glass">
+        <div class="card-head"><h2>Morning briefing</h2><span class="src" id="briefSrc">—</span><button class="btn tiny" id="btnBrief">Refresh</button></div>
+        <pre class="briefing" id="briefing">Loading…</pre>
+      </div>
+
+      <div class="card glass">
+        <div class="card-head"><h2>Stops in FogLine order</h2><span class="muted" id="finishAt" style="font-size:.8rem"></span></div>
+        <ol class="stops" id="stops"></ol>
+      </div>
+
+      <div class="card glass">
+        <div class="card-head"><h2>Proactive ETA messages</h2></div>
+        <ul class="msgs" id="msgs"></ul>
+      </div>
+    </aside>
+  </main>
+
+  <!-- ================= CUSTOMER ================= -->
+  <main id="view-customer" class="view customer" data-active="false">
+    <section class="cust-card glass">
+      <div class="row" style="justify-content:space-between">
+        <label class="field" style="flex:1 1 220px">Customer (demo)<select id="custPick"></select></label>
+        <div class="seg" role="group" aria-label="Language"><button class="seg-b" data-lang="en" aria-pressed="true">English</button><button class="seg-b" data-lang="hi" aria-pressed="false">हिंदी</button></div>
+      </div>
+      <p class="muted" style="font-size:.8rem;margin:.9rem 0 .2rem">Order DEMO-<span id="custOrder">0000</span> · out for delivery</p>
+      <h1 class="cust-eta">Arriving around <span id="custEta">—</span></h1>
+      <div class="row"><span class="delay-chip" id="custDelta"></span><span class="muted" id="custAhead" style="font-size:.88rem"></span></div>
+      <p class="cust-why" id="custWhy"></p>
+      <ol class="timeline" id="custTimeline"></ol>
+      <div class="sms glass"><small>Message sent to you</small><p id="custSms">—</p></div>
+      <div class="row" style="margin-top:1rem">
+        <button class="btn primary" id="custPlay">▶ Watch the morning</button>
+        <span class="clock mono" id="custClock" style="font-size:1.2rem">08:00</span>
+      </div>
+      <p class="foot" style="margin-top:1rem">Customers, orders and addresses are invented for the demo.</p>
+    </section>
+    <section class="cust-map-wrap glass"><div id="custMap" aria-label="Map of your rider and your address"></div></section>
+  </main>
+
+  <!-- ================= FIELD TEST ================= -->
+  <main id="view-field" class="view fieldtest" data-active="false">
+    <section class="glass field-card">
+      <h1>Field test on real fog</h1>
+      <p class="muted">Check FogLine against an independent reference. Good references: the nearest airport's visibility report (for Delhi, IGI airport publishes one every 30 minutes), or a landmark at a known distance that just disappears.</p>
+      <h2>1 · Measure a dashcam video</h2>
+      <p class="hint">Phone held level on the dashboard, looking down the road. Uses the height, field of view and pitch from Rider → Camera setup. Everything runs on this device; the video is never uploaded.</p>
+      <div class="row"><label class="btn primary file-btn">Choose a video<input type="file" id="videoIn" accept="video/*" /></label>
+        <label class="field" style="width:140px">Sample every (s)<input type="number" id="videoStep" min="1" max="30" value="2" /></label>
+        <span class="muted" id="videoState"></span></div>
+      <svg id="videoChart" class="chart" role="img" aria-label="Visibility over the video"></svg>
+      <video id="fieldVideo" muted playsinline hidden></video>
+      <h2>2 · Compare with the reference</h2>
+      <p class="hint">Every check you run (camera, photo, video) lands here with its time. Type the reference visibility next to it.</p>
+      <div class="row"><button class="btn" id="logAdd">Add a row by hand</button><button class="btn" id="logCopy">Copy as CSV</button><button class="btn" id="logClear">Clear log</button><span class="muted" id="logStats"></span></div>
+      <div class="scroll"><table class="log"><thead><tr><th>Time</th><th>Source</th><th>FogLine (m)</th><th>Reference (m)</th><th>Reference source</th><th>Error</th><th></th></tr></thead><tbody id="logBody"></tbody></table></div>
+      <svg id="logChart" class="chart square" role="img" aria-label="FogLine against reference visibility"></svg>
+    </section>
+  </main>
+
+  <script src="vendor/maplibre-gl.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
