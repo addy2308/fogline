@@ -1,0 +1,22 @@
+name: ci
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r backend/src/requirements.txt pytest pytest-cov ruff cfn-lint matplotlib playwright
+      - name: Lint
+        run: ruff check backend scripts
+      - name: Unit tests + coverage
+        run: cd backend && pytest -q --cov=src/fogline --cov-report=term-missing
+      - name: Validate infrastructure template
+        run: cfn-lint template.yaml
+      - name: Estimator validation report (fails if accuracy regresses)
+        run: python scripts/validate_estimator.py && python scripts/check_validation.py
+      - name: On-device JS estimator matches Python
+        run: python -m playwright install --with-deps chromium && python scripts/check_js_parity.py
