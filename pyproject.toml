@@ -1,0 +1,10 @@
+[tool.ruff]
+line-length = 150
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["E731", "E741"]  # I, A, J, t are the standard symbols of the scattering model
+
+[tool.pytest.ini_options]
+testpaths = ["backend/tests"]
